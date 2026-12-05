@@ -98,6 +98,9 @@ jobs:
           assert selected in seen, 'Device symbol changed'
           p.write_text('\n'.join(out) + '\n')
           PY
+          ./scripts/config --enable PACKAGE_luci-app-passwall
+          ./scripts/config --enable PACKAGE_luci-app-passwall_INCLUDE_Xray
+          ./scripts/config --enable PACKAGE_luci-app-ttyd
           make defconfig 2>&1 | tee build-record/configure.log
           python3 - <<'PY'
           from pathlib import Path
@@ -181,7 +184,7 @@ jobs:
           for path in root.glob('*.manifest'):
               if 'zn515xg-d' in path.name and '10g' not in path.name:
                   text = path.read_text()
-                  for unwanted in ['luci-app-passwall', 'luci-app-openclash', 'luci-app-rclone', 'dockerd']:
+                  for unwanted in [ 'luci-app-openclash', 'luci-app-rclone', 'dockerd']:
                       assert unwanted not in text, unwanted
           print('Validated:', data['version_code'], names)
           PY
