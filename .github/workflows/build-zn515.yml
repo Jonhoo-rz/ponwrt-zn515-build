@@ -79,11 +79,24 @@ jobs:
           selected = 'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_znxt_zn515xg-d'
           unpublished_feeds = ('video', 'pon_drivers', 'pon_userspace')
           unpublished_feed_options = {f'CONFIG_FEED_{feed}=y' for feed in unpublished_feeds}
+          # This job checks out pinned upstream sources, so apply app selections here.
+          app_options = {
+              'CONFIG_PACKAGE_ttyd',
+              'CONFIG_PACKAGE_luci-app-ttyd',
+              'CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn',
+              'CONFIG_PACKAGE_luci-app-passwall',
+              'CONFIG_PACKAGE_luci-i18n-passwall-zh-cn',
+              'CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray',
+              'CONFIG_PACKAGE_xray-core',
+          }
           source = p.read_text()
           for feed in unpublished_feeds:
               assert source.count(f'CONFIG_FEED_{feed}=y') == 1, feed
           out, seen = [], set()
           for line in source.splitlines():
+              option = re.fullmatch(r'(CONFIG_[^=]+)=.*|# (CONFIG_\S+) is not set', line)
+              if option and (option.group(1) or option.group(2)) in app_options:
+                  continue
               m = re.fullmatch(r'(CONFIG_TARGET_DEVICE_(?!PACKAGES_)[^=]+)=[ym]', line)
               if m:
                   key = m.group(1)
@@ -96,11 +109,9 @@ jobs:
               else:
                   out.append(line)
           assert selected in seen, 'Device symbol changed'
+          out.extend(f'{key}=y' for key in sorted(app_options))
           p.write_text('\n'.join(out) + '\n')
           PY
-          ./scripts/config --enable PACKAGE_luci-app-passwall
-          ./scripts/config --enable PACKAGE_luci-app-passwall_INCLUDE_Xray
-          ./scripts/config --enable PACKAGE_luci-app-ttyd
           make defconfig 2>&1 | tee build-record/configure.log
           python3 - <<'PY'
           from pathlib import Path
@@ -116,6 +127,10 @@ jobs:
                       'TARGET_PER_DEVICE_ROOTFS', 'PACKAGE_luci', 'PACKAGE_luci-app-pon',
                       'PACKAGE_luci-i18n-base-zh-cn', 'PACKAGE_airoha-ponctl', 'PACKAGE_airoha-pond']:
               assert re.search(r'^CONFIG_' + re.escape(key) + '=y$', text, re.M), key
+          for key in ['ttyd', 'luci-app-ttyd', 'luci-i18n-ttyd-zh-cn',
+                      'luci-app-passwall', 'luci-i18n-passwall-zh-cn',
+                      'luci-app-passwall_INCLUDE_Xray', 'xray-core']:
+              assert re.search(r'^CONFIG_PACKAGE_' + re.escape(key) + '=y$', text, re.M), key
           for key in ['kmod-mt7915e', 'kmod-mt7916-firmware', 'znxt-zn515-mt7916-eeprom',
                       'wpad-openssl', 'kmod-usb3', 'kmod-phy-airoha-en8811h',
                       'kmod-airoha-en7572', 'kmod-airoha-xpon', 'block-mount',
@@ -179,7 +194,14 @@ jobs:
           assert any('initramfs-recovery.itb' in name for name in names), names
           for name in ['profiles.json', 'version.buildinfo', 'config.buildinfo', 'feeds.buildinfo']:
               shutil.copy2(root / name, 'firmware')
-          for path in root.glob('*zn515xg-d*.manifest'):
+          manifests = list(root.glob('*zn515xg-d*.manifest'))
+          assert manifests, 'ZN515XG-D package manifest is missing'
+          required_apps = {'ttyd', 'luci-app-ttyd', 'luci-i18n-ttyd-zh-cn',
+                           'luci-app-passwall', 'luci-i18n-passwall-zh-cn', 'xray-core'}
+          for path in manifests:
+              packages = {line.split()[0] for line in path.read_text().splitlines() if line.strip()}
+              missing = required_apps - packages
+              assert not missing, f'{path.name}: missing packages {sorted(missing)}'
               shutil.copy2(path, 'firmware')
           for path in root.glob('*.manifest'):
               if 'zn515xg-d' in path.name and '10g' not in path.name:
